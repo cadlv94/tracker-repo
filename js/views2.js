@@ -30,6 +30,12 @@ function renderCosts() {
     ["b12PerG", "Vitamin B12", "$/g"],
     ["niacPerG", "Niacinamide (B3)", "$/g"],
     ["dexpPerG", "Dexpanthenol (B5)", "$/g"],
+    ["bpcPerG", "BPC-157 API", "$/g"],
+    ["motscPerG", "MOTs-C API", "$/g"],
+    ["semaxPerG", "Semax API", "$/g"],
+    ["tb500PerG", "TB-500 API", "$/g"],
+    ["epiPerG", "Epitalon API", "$/g"],
+    ["othPerG", "Other / unmapped API", "$/g"],
     ["wfiPerL", "Bacteriostatic WFI", "$/L"],
     ["vial", "Vial", "$/unit"],
     ["stopper", "Stopper", "$/unit"],
@@ -57,6 +63,11 @@ function renderCosts() {
   reset.style.marginTop = "12px";
   reset.addEventListener("click", () => { A = { ...defaultAssumptions }; saveNow(); renderCosts(); });
   ac.appendChild(reset);
+  const unsetPep = [["bpcPerG", "BPC-157"], ["motscPerG", "MOTs-C"], ["semaxPerG", "Semax"], ["tb500PerG", "TB-500"], ["epiPerG", "Epitalon"]].filter(([k]) => !(A[k] > 0)).map(([, n]) => n);
+  if (unsetPep.length) {
+    const w = hEl("div", "note mt8", "⚠ API cost not entered yet for: " + unsetPep.join(", ") + ". Their unit costs currently leave out the API until you enter $/g above.");
+    w.style.color = cssVar("status-crit"); ac.appendChild(w);
+  }
   ac.appendChild(hEl("div", "note mt8", "Placeholder assumptions — replace with your actual supplier and operating costs. Fill volume already includes overage, so API cost is computed on the filled volume per vial."));
   root.appendChild(ac);
 
@@ -241,7 +252,7 @@ function renderReportTab() {
 function buildWeeklyReport(week) {
   const wEnd = addDays(week, 6);
   const list = batches.filter(b => b.date >= week && b.date <= wEnd && isProduced(b));
-  const w = byWeek(list)[0] || { filled: 0, theo: 0, tested: 0, released: 0, relFilled: 0, relTested: 0, batches: 0, rejected: 0, byLine: { GLY: 0, B12: 0, SEM: 0, SB12: 0, TB35: 0, SB35: 0, STB35: 0 }, cost: 0 };
+  const w = byWeek(list)[0] || { filled: 0, theo: 0, tested: 0, released: 0, relFilled: 0, relTested: 0, batches: 0, rejected: 0, byLine: Object.fromEntries(Object.keys(LINES).map(k => [k, 0])), cost: 0 };
   const box = hEl("div", "report-body");
 
   const hd = hEl("div", "rep-head");

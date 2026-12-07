@@ -60,13 +60,23 @@ function renderDashboard() {
     filters.appendChild(wkSeg);
   }
   filters.appendChild(hEl("span", "flabel", "Product line"));
-  const lineSeg = hEl("div", "seg");
-  for (const [label, v] of [["All", "ALL"], ["TZ + Glycine", "GLY"], ["TZ + B12", "B12"], ["Sema + Gly", "SEM"], ["Sema + B12", "SB12"], ["TZ B3/B5", "TB35"], ["Sema B3/B5", "SB35"], ["Sema/TZ B3/B5", "STB35"]]) {
-    const b = hEl("button", state.lineFilter === v ? "active" : "", label);
-    b.addEventListener("click", () => { state.lineFilter = v; renderDashboard(); });
-    lineSeg.appendChild(b);
+  // Grouped dropdown: all / GLP-1 lines / peptides, then each line
+  const lineSel = document.createElement("select");
+  lineSel.className = "tgt-input"; lineSel.style.width = "auto"; lineSel.title = "Filter by product line";
+  const addOpt = (parent, v, label) => { const o = document.createElement("option"); o.value = v; o.textContent = label; parent.appendChild(o); };
+  addOpt(lineSel, "ALL", "All products");
+  addOpt(lineSel, "FAM:GLP", "All GLP-1 lines");
+  addOpt(lineSel, "FAM:PEP", "All peptides & other");
+  for (const [fam, label] of [["GLP", "GLP-1 lines"], ["PEP", "Peptides"], ["OTH", "Other"]]) {
+    const codes = Object.keys(LINES).filter(k => lineFam(k) === fam);
+    if (fam === "OTH" && !batches.some(b => b.line === "OTH")) continue;   // only show Other when the log has some
+    const g = document.createElement("optgroup"); g.label = label;
+    for (const k of codes) addOpt(g, k, LINES[k].short);
+    lineSel.appendChild(g);
   }
-  filters.appendChild(lineSeg);
+  lineSel.value = state.lineFilter;
+  lineSel.addEventListener("change", () => { state.lineFilter = lineSel.value; renderDashboard(); });
+  filters.appendChild(lineSel);
   root.appendChild(filters);
 
   const weekMode = state.range === "week";
@@ -167,7 +177,10 @@ function renderDashboard() {
   }));
 
   const c2 = card("Output by product line", "Units filled per week, stacked");
+  // Peptides & other fold into one series (8-hue cap); it sits at the bottom of the stack
+  const PEP_LINES = Object.keys(LINES).filter(k => lineFam(k) !== "GLP");
   const LINE_SERIES = [
+    { lines: PEP_LINES, name: "Peptides & other", color: cssVar("series-4") },
     { line: "GLY", name: "TZ + Glycine", color: cssVar("series-1") },
     { line: "B12", name: "TZ + B12", color: cssVar("series-2") },
     { line: "SEM", name: "Sema + Glycine", color: cssVar("series-3") },
@@ -180,7 +193,7 @@ function renderDashboard() {
   const ch2 = hEl("div", "chart-wrap"); c2.appendChild(ch2); grid.appendChild(c2);
   const mixData = byWeek(filteredBatches("ALL", null)).slice(-8).map(w => ({
     label: fmtDate(w.week), tipTitle: fmtWeek(w.week),
-    parts: LINE_SERIES.map(s => ({ name: s.name, value: w.byLine[s.line] || 0, color: s.color })),
+    parts: LINE_SERIES.map(s => ({ name: s.name, value: (s.lines || [s.line]).reduce((a, k) => a + (w.byLine[k] || 0), 0), color: s.color })),
   }));
   requestAnimationFrame(() => stackedColumns(ch2, mixData, {}));
 

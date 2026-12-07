@@ -338,17 +338,22 @@ function heatmap(container, rows, cols, getVal, opts) {
   const gridW = Math.max(avail - leftPad - rightPad, nc * minColW);   // enforce min col width → scroll if cramped
   const colW = gridW / nc;
   const width = leftPad + gridW + rightPad;
-  const height = topPad + rows.length * rowH + botPad;
+  // Three stacked SVGs share one width: date header / SKU rows / column totals.
+  // With more than maxRows SKUs the rows scroll inside a fixed window while the
+  // header and totals stay pinned (sticky), so the chart keeps a constant height.
+  const maxRows = opts.maxRows || 14;
+  const windowed = rows.length > maxRows;
   container.replaceChildren();
-  const svg = el("svg", { width, height, viewBox: `0 0 ${width} ${height}` });
-  container.appendChild(svg);
-  const xOf = ci => leftPad + ci * colW, yOf = ri => topPad + ri * rowH;
+  const mkSvg = h => el("svg", { width, height: h, viewBox: `0 0 ${width} ${h}` });
+  const head = mkSvg(topPad), body = mkSvg(Math.max(1, rows.length * rowH)), foot = colTotals ? mkSvg(botPad) : null;
+  const xOf = ci => leftPad + ci * colW, yOf = ri => ri * rowH;
   const hdrFs = colW < 40 ? 9 : 10.5;
   cols.forEach((c, ci) => {
-    el("text", { x: xOf(ci) + colW / 2, y: topPad - 9, "text-anchor": "middle", "font-size": hdrFs, fill: cssVar("text-secondary") }, svg).textContent = c.label;
+    el("text", { x: xOf(ci) + colW / 2, y: topPad - 9, "text-anchor": "middle", "font-size": hdrFs, fill: cssVar("text-secondary") }, head).textContent = c.label;
   });
+  if (rowTotals) el("text", { x: width - 8, y: topPad - 8, "text-anchor": "end", "font-size": 10, fill: cssVar("text-muted") }, head).textContent = "Total";
   rows.forEach((r, ri) => {
-    el("text", { x: leftPad - 8, y: yOf(ri) + rowH / 2 + 4, "text-anchor": "end", "font-size": 11, fill: cssVar("text-secondary") }, svg).textContent = r.label;
+    el("text", { x: leftPad - 8, y: yOf(ri) + rowH / 2 + 4, "text-anchor": "end", "font-size": 11, fill: cssVar("text-secondary") }, body).textContent = r.label;
     let rowSum = 0;
     cols.forEach((c, ci) => {
       const cell = cellOf(r.key, c.key); const v = cell.value; rowSum += v;
@@ -356,25 +361,37 @@ function heatmap(container, rows, cols, getVal, opts) {
       const fill = colorFor(v, cell.kind);
       const rectAttrs = { x, y, width: w, height: h, rx: 3, fill, stroke: v > 0 ? "none" : cssVar("grid"), "stroke-width": v > 0 ? 0 : 1 };
       if (v > 0 && cell.kind === "warn") { rectAttrs.stroke = cssVar("status-warn"); rectAttrs["stroke-width"] = 1; rectAttrs["stroke-dasharray"] = "3 2"; }
-      el("rect", rectAttrs, svg);
+      el("rect", rectAttrs, body);
       if (v > 0 && colW >= 30)
-        el("text", { x: x + w / 2, y: y + h / 2 + 3.5, "text-anchor": "middle", "font-size": 10, "font-weight": 600, fill: inkFor(fill) }, svg).textContent = fmt(v);
-      const hit = el("rect", { x: xOf(ci), y: yOf(ri), width: colW, height: rowH, fill: "transparent" }, svg);
+        el("text", { x: x + w / 2, y: y + h / 2 + 3.5, "text-anchor": "middle", "font-size": 10, "font-weight": 600, fill: inkFor(fill) }, body).textContent = fmt(v);
+      const hit = el("rect", { x: xOf(ci), y: yOf(ri), width: colW, height: rowH, fill: "transparent" }, body);
       hit.addEventListener("pointermove", ev => showTip(ev.clientX, ev.clientY, (opts.colTip ? opts.colTip(c) : c.label),
         [{ color: v > 0 ? fill : cssVar("text-muted"), value: fmt(v), name: r.label + (v > 0 ? (kindName[cell.kind] || "") : "") }]));
       hit.addEventListener("pointerleave", hideTip);
     });
-    if (rowTotals) el("text", { x: width - 8, y: yOf(ri) + rowH / 2 + 4, "text-anchor": "end", "font-size": 11, "font-weight": 700, fill: cssVar("text-primary") }, svg).textContent = fmt(rowSum);
+    if (rowTotals) el("text", { x: width - 8, y: yOf(ri) + rowH / 2 + 4, "text-anchor": "end", "font-size": 11, "font-weight": 700, fill: cssVar("text-primary") }, body).textContent = fmt(rowSum);
   });
-  if (rowTotals) el("text", { x: width - 8, y: topPad - 8, "text-anchor": "end", "font-size": 10, fill: cssVar("text-muted") }, svg).textContent = "Total";
   if (colTotals) {
-    const y = topPad + rows.length * rowH + 15;
+    const y = 15;
     cols.forEach((c, ci) => {
       let s = 0; for (const r of rows) s += cellOf(r.key, c.key).value;
-      el("text", { x: xOf(ci) + colW / 2, y, "text-anchor": "middle", "font-size": 10, "font-weight": 600, fill: cssVar("text-muted") }, svg).textContent = s ? fmt(s) : "";
+      el("text", { x: xOf(ci) + colW / 2, y, "text-anchor": "middle", "font-size": 10, "font-weight": 600, fill: cssVar("text-muted") }, foot).textContent = s ? fmt(s) : "";
     });
-    el("text", { x: leftPad - 8, y, "text-anchor": "end", "font-size": 10, fill: cssVar("text-muted") }, svg).textContent = "Total";
+    el("text", { x: leftPad - 8, y, "text-anchor": "end", "font-size": 10, fill: cssVar("text-muted") }, foot).textContent = "Total";
   }
+  if (!windowed) {
+    container.appendChild(head); container.appendChild(body); if (foot) container.appendChild(foot);
+    return;
+  }
+  const sc = document.createElement("div"); sc.className = "hm-scroll";
+  sc.style.maxHeight = (topPad + maxRows * rowH + botPad) + "px";
+  const hd = document.createElement("div"); hd.className = "hm-head"; hd.appendChild(head);
+  sc.appendChild(hd); sc.appendChild(body);
+  if (foot) { const ft = document.createElement("div"); ft.className = "hm-foot"; ft.appendChild(foot); sc.appendChild(ft); }
+  container.appendChild(sc);
+  const more = document.createElement("div"); more.className = "hm-more";
+  more.textContent = rows.length + " SKUs · showing " + maxRows + " at a time — scroll inside the chart to see the rest (totals include all)";
+  container.appendChild(more);
 }
 
 /* Sparkline */

@@ -17,7 +17,24 @@ const LINES = {
   TB35: { name: "Tirzepatide + B3/B5 (Niacinamide + Dexpanthenol)", short: "TZ + B3/B5", color: "series-5" },
   SB35: { name: "Semaglutide + B3/B5 (Niacinamide + Dexpanthenol)", short: "Sema + B3/B5", color: "series-6" },
   STB35: { name: "Semaglutide + Tirzepatide + B3/B5 (test)", short: "Sema/TZ + B3/B5", color: "series-8" },
+  // Peptides (single active, no additive)
+  BPC:  { name: "BPC-157",       short: "BPC-157",  color: "series-4", fam: "PEP" },
+  MOTC: { name: "MOTs-C",        short: "MOTs-C",   color: "series-4", fam: "PEP" },
+  SMX:  { name: "Semax (nasal)", short: "Semax",    color: "series-4", fam: "PEP" },
+  TB5:  { name: "TB-500",        short: "TB-500",   color: "series-4", fam: "PEP" },
+  EPI:  { name: "Epitalon",      short: "Epitalon", color: "series-4", fam: "PEP" },
+  // Anything in the log the tracker does not recognize yet (e.g. NAD+) — never folded into a GLP line
+  OTH:  { name: "Other (unmapped formula)", short: "Other", color: "series-4", fam: "OTH" },
 };
+/* Product family: GLP (default), PEP (peptides), OTH (unmapped). */
+function lineFam(line) { return (LINES[line] && LINES[line].fam) || "GLP"; }
+function isSingleActive(o) { const f = lineFam(o.line); return f === "PEP" || f === "OTH"; }
+/* Product-line filter: "ALL", a family ("FAM:GLP" / "FAM:PEP"), or one line code. */
+function lineMatch(b, f) {
+  if (!f || f === "ALL") return true;
+  if (f.startsWith("FAM:")) { const fam = f.slice(4); return fam === "PEP" ? lineFam(b.line) !== "GLP" : lineFam(b.line) === fam; }
+  return b.line === f;
+}
 const B35_LINES = ["TB35", "SB35"];
 function isB35(b) { return b.line === "TB35" || b.line === "SB35"; }
 /* Strength as written per mL: "10/5/10" (B3/B5), "1/5/5/10" (Sema/TZ/B3/B5), else "strength/additive". */
@@ -25,6 +42,7 @@ function strengthText(o) {
   if (o.strength == null) return "—";
   if (o.line === "STB35") return [o.strength, o.tirz, o.niac, o.dexp].map(x => x == null ? "?" : x).join("/");
   if (o.line === "TB35" || o.line === "SB35") return [o.strength, o.niac, o.dexp].map(x => x == null ? "?" : x).join("/");
+  if (isSingleActive(o)) return String(o.strength);
   return o.strength + "/" + o.addConc;
 }
 
@@ -51,7 +69,8 @@ function fulfillmentName(o) {
     case "TB35": return "TZT/B(3)/B(5)" + g(o.strength) + "/" + g(o.niac) + "/" + g(o.dexp) + "U";
     case "SB35": return "SG/B(3)/B(5)" + g(o.strength) + "/" + g(o.niac) + "/" + g(o.dexp) + "U";
     case "STB35": return "SG/TIRZ TEST";
-    default:     return LINES[o.line] ? LINES[o.line].short : String(o.line);
+    // Peptides / other: no fulfillment codes yet — show the lab name until codes are added here
+    default:     return isSingleActive(o) ? labName(o) : (LINES[o.line] ? LINES[o.line].short : String(o.line));
   }
 }
 /* Lab-nomenclature name for a batch/SKU-like object. */
@@ -60,6 +79,7 @@ function labName(o) {
   if (o.line === "TB35" || o.line === "SB35" || o.line === "STB35") {
     return base + " " + strengthText(o) + (o.unitVol ? " · " + fmtVol(o.unitVol) : "");
   }
+  if (isSingleActive(o)) return base + (o.strength != null ? " " + o.strength + " mg/mL" : "") + (o.unitVol ? " · " + fmtVol(o.unitVol) : "");
   return base + (o.strength != null ? " " + o.strength + "/" + o.addConc : "");
 }
 /* Mode-aware display name — used everywhere a product/SKU is named. */
@@ -76,16 +96,23 @@ const defaultAssumptions = {
   tirzPerG:   73, semaPerG: 80, glyPerG: 0.27, b12PerG: 126, niacPerG: 0.44, dexpPerG: 1.2, wfiPerL: 8.53,
   vial: 1.05, stopper: 0.24, cap: 0.16, label: 0.04,
   laborBatch: 350, qcBatch: 150, labBatch: 900, ohBatch: 300,
+  // Peptide API $/g — 0 = not entered yet (unit cost then excludes API)
+  bpcPerG: 0, motscPerG: 0, semaxPerG: 0, tb500PerG: 0, epiPerG: 0, othPerG: 0,
 };
+/* Which API $/g assumption prices each line (default: tirzepatide). */
+const API_RATE_KEY = { SEM: "semaPerG", SB12: "semaPerG", SB35: "semaPerG", STB35: "semaPerG",
+  BPC: "bpcPerG", MOTC: "motscPerG", SMX: "semaxPerG", TB5: "tb500PerG", EPI: "epiPerG", OTH: "othPerG" };
 let A = { ...defaultAssumptions };
 
 function vialCost(b) {
   const strength = b.strength ?? 0, fillVol = b.fillVol ?? DEFAULT_FILL_VOL, addConc = b.addConc ?? DEFAULT_ADD_CONC;
-  const apiRate = (b.line === "SEM" || b.line === "SB12" || b.line === "SB35" || b.line === "STB35") ? A.semaPerG : A.tirzPerG;
+  const apiRate = A[API_RATE_KEY[b.line] || "tirzPerG"] || 0;
   let api = (strength * fillVol / 1000) * apiRate;
   if (b.line === "STB35") api += ((b.tirz || 0) * fillVol / 1000) * A.tirzPerG;   // dual GLP: + tirzepatide
   let add;
-  if (b.line === "TB35" || b.line === "SB35" || b.line === "STB35") {
+  if (isSingleActive(b)) {
+    add = 0;                                   // peptides: single active, no additive
+  } else if (b.line === "TB35" || b.line === "SB35" || b.line === "STB35") {
     // two actives: niacinamide (B3) + dexpanthenol (B5), each mg/mL × fill volume
     add = ((b.niac || 0) * fillVol / 1000) * A.niacPerG + ((b.dexp || 0) * fillVol / 1000) * A.dexpPerG;
   } else if (b.line === "B12" || b.line === "SB12") {
@@ -136,7 +163,7 @@ function isProduced(b) { return b.status !== "scheduled" && b.filled != null; }
 
 function filteredBatches(lineFilter, fromDate, toDate) {
   return batches.filter(b =>
-    (lineFilter === "ALL" || b.line === lineFilter) &&
+    lineMatch(b, lineFilter) &&
     (!fromDate || b.date >= fromDate) &&
     (!toDate || b.date <= toDate));
 }
@@ -146,7 +173,7 @@ function byWeek(list) {
   for (const b of list) {
     if (!isProduced(b)) continue;
     const wk = mondayOf(b.date);
-    if (!m.has(wk)) m.set(wk, { week: wk, filled: 0, theo: 0, tested: 0, released: 0, batches: 0, rejected: 0, rejUnits: 0, byLine: { GLY: 0, B12: 0, SEM: 0, SB12: 0, TB35: 0, SB35: 0, STB35: 0 }, cost: 0 });
+    if (!m.has(wk)) m.set(wk, { week: wk, filled: 0, theo: 0, tested: 0, released: 0, batches: 0, rejected: 0, rejUnits: 0, byLine: Object.fromEntries(Object.keys(LINES).map(k => [k, 0])), cost: 0 });
     const w = m.get(wk);
     w.filled += b.filled; w.theo += b.theo || 0; w.tested += b.tested || 0; w.batches++;
     w.byLine[b.line] += b.filled;
@@ -184,7 +211,7 @@ function rejectedUnits(list) {
 }
 
 /* ---- SKU pipeline (fulfillment-granular: line + strength + additives + vial volume) ---- */
-const LINE_ORDER = { GLY: 0, B12: 1, SEM: 2, SB12: 3, TB35: 4, SB35: 5, STB35: 6 };
+const LINE_ORDER = { GLY: 0, B12: 1, SEM: 2, SB12: 3, TB35: 4, SB35: 5, STB35: 6, BPC: 7, MOTC: 8, SMX: 9, TB5: 10, EPI: 11, OTH: 12 };
 function pipeSkuKey(b) { return [b.line, b.strength, b.addConc ?? "", b.tirz ?? "", b.niac ?? "", b.dexp ?? "", b.unitVol ?? ""].join("|"); }
 function pipeSkus() {
   const m = new Map();
@@ -195,6 +222,12 @@ function pipeSkus() {
   }
   const out = [...m.values()];
   for (const s of out) s.label = displayName(s);   // mode-aware; recomputed each render
+  // Same name for different SKUs (e.g. one strength filled in 1, 2 and 4.5 mL vials)? add vial size, then strength
+  const dupes = () => { const n = {}; for (const s of out) n[s.label] = (n[s.label] || 0) + 1; return n; };
+  let n = dupes();
+  for (const s of out) if (n[s.label] > 1 && s.unitVol && !s.label.includes(fmtVol(s.unitVol))) s.label += " · " + fmtVol(s.unitVol);
+  n = dupes();
+  for (const s of out) if (n[s.label] > 1) s.label += " (" + strengthText(s) + ")";
   return out.sort((a, b) =>
     (LINE_ORDER[a.line] - LINE_ORDER[b.line]) || (a.strength - b.strength) ||
     ((a.addConc || 0) - (b.addConc || 0)) || ((a.unitVol || 0) - (b.unitVol || 0)));
@@ -318,7 +351,7 @@ function forecast() {
 /* QA release pipeline */
 function qaPipeline(lineFilter) {
   const lots = batches
-    .filter(b => b.status === "pending" && (lineFilter === "ALL" || b.line === lineFilter))
+    .filter(b => b.status === "pending" && lineMatch(b, lineFilter))
     .map(b => ({ ...b, releasable: Math.max(0, (b.filled || 0) - (b.tested || 0)),
                  overdue: b.expRelease && b.expRelease < TODAY }))
     .sort((a, b) => {

@@ -72,13 +72,20 @@ function parseLogCSV(csvText) {
 
     const isB35 = /Niacinamide/i.test(name) || /De[xp]*panthenol/i.test(name);
     let line;
-    if (isB35) line = /Semaglutide/i.test(name) ? (/Tirzepatide/i.test(name) ? "STB35" : "SB35") : "TB35";
+    if (/BPC/i.test(name)) line = "BPC";                       // peptides first — names never overlap GLP formulas
+    else if (/MOTs?-?C/i.test(name)) line = "MOTC";
+    else if (/Semax/i.test(name)) line = "SMX";
+    else if (/TB-?500/i.test(name)) line = "TB5";
+    else if (/Epitalon/i.test(name)) line = "EPI";
+    else if (isB35) line = /Semaglutide/i.test(name) ? (/Tirzepatide/i.test(name) ? "STB35" : "SB35") : "TB35";
     else if (/Semaglutide/i.test(name)) line = /Cyanocobalamin|B12/i.test(name) ? "SB12" : "SEM";
     else if (/Cyanocobalamin/i.test(name)) line = "B12";
-    else line = "GLY";
-    const nums = (strengthS.match(/([\d.]+)\s*mg/g) || []).map(x => parseFloat(x));
+    else if (/Tirzepatide/i.test(name)) line = "GLY";
+    else line = "OTH";                                         // unrecognized formula — never counted as a GLP line
+    const nums = (strengthS.match(/([\d.]+)\s*mg/gi) || []).map(x => parseFloat(x));
     const strength = nums.length ? nums[0] : null;
-    const addConc = nums.length > 1 ? nums[1] : 0.5;
+    const single = ["BPC", "MOTC", "SMX", "TB5", "EPI", "OTH"].includes(line);
+    const addConc = single ? null : (nums.length > 1 ? nums[1] : 0.5);
     const dual = line === "STB35";                     // Sema/Tirz/B3/B5: sema/tirz/niac/dexp
     const tirz = dual ? (nums[1] ?? null) : null;      // tirzepatide mg/mL (dual-GLP only)
     const niac = isB35 ? (nums[dual ? 2 : 1] ?? null) : null;   // B3 (niacinamide) mg/mL
@@ -91,7 +98,7 @@ function parseLogCSV(csvText) {
     const relCol = released != null ? Math.round(released) : 0;
     let status;
     if (tl === "rejected") status = "rejected";
-    else if (approved.startsWith("N/A (")) status = "validation";
+    else if (approved.startsWith("N/A (") || /DNR|^MS$/i.test((c[18] || "").trim())) status = "validation";   // method-suitability lots
     else if (filled == null) status = "scheduled";
     else if (relCol > 0 || aprIsDate) status = "released";
     else status = "pending";
