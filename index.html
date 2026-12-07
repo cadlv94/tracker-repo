@@ -178,6 +178,11 @@
 
   .chart-wrap { position: relative; }
   .chart-wrap svg { display: block; }
+  /* Heatmaps with many SKUs: rows scroll in a fixed window; dates and totals stay pinned */
+  .hm-scroll { overflow: auto; position: relative; overscroll-behavior: contain; }
+  .hm-scroll .hm-head { position: sticky; top: 0; z-index: 2; background: var(--surface-1); border-bottom: 1px solid var(--grid); }
+  .hm-scroll .hm-foot { position: sticky; bottom: 0; z-index: 2; background: var(--surface-1); border-top: 1px solid var(--grid); }
+  .hm-more { font-size: 12px; color: var(--text-muted); margin-top: 6px; }
   svg text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 
   #tooltip {

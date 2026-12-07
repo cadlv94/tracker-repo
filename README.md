@@ -74,9 +74,17 @@ refresh the browser. No compile step.
 
 ### Products & nomenclature
 
-The tracker recognizes seven product lines: TZ + Glycine, TZ + B12, Sema + Glycine, Sema + B12, and the
+The tracker recognizes seven GLP-1 product lines: TZ + Glycine, TZ + B12, Sema + Glycine, Sema + B12, and the
 two **B3/B5** families — **TZ + B3/B5** and **Sema + B3/B5** (Niacinamide + Dexpanthenol). The dual-GLP test formula **Sema/TZ + B3/B5** (Semaglutide + Tirzepatide +
 Niacinamide + Dexpanthenol) is its own line; its fulfillment name is `SG/TIRZ TEST`.
+
+It also tracks five **peptides** — BPC-157, MOTs-C, Semax (nasal), TB-500 and Epitalon — each as
+its own line. Any formula the tracker doesn't recognize yet (e.g. NAD+) is shown as **Other**
+rather than being counted under a GLP-1 line. On the dashboard, the product-line dropdown can
+show all products, all GLP-1 lines, all peptides, or any single line; the stacked output chart
+groups peptides and other into one "Peptides & other" series. Lots whose Total Count Released
+says `DNR-MS` or `MS` are treated as method-suitability (validation) lots. Peptide API costs are
+entered on the Costs tab ($/g); until then their unit costs leave out the API.
 They flow through the dashboard, filters, charts, SKU pipeline, costs and reports like any
 other line.
 
